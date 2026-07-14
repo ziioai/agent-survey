@@ -443,6 +443,40 @@ test('runSurvey keeps opaque Answerer responses in later message history', async
   assert.equal(result.completed, true);
 });
 
+test('runSurvey forwards provider-neutral answer stream events with run context', async () => {
+  const events: Array<Record<string, unknown>> = [];
+  const survey: Survey = {
+    initialStep: 'first',
+    steps: [{ id: 'first', prompt: 'first' }],
+  };
+  const result = await runSurvey(survey, {
+    answerer: {
+      answer(request) {
+        request.onStream?.({ type: 'thinkingStart' });
+        request.onStream?.({ type: 'thinkingDelta', delta: '检查命题' });
+        request.onStream?.({ type: 'thinkingEnd' });
+        request.onStream?.({ type: 'textStart' });
+        request.onStream?.({ type: 'textDelta', delta: 'A' });
+        request.onStream?.({ type: 'textEnd' });
+        return 'A';
+      },
+    },
+    onAnswerStream: event => events.push(event),
+  });
+  assert.equal(result.completed, true);
+  assert.deepEqual(events.map(event => event.type), [
+    'thinkingStart',
+    'thinkingDelta',
+    'thinkingEnd',
+    'textStart',
+    'textDelta',
+    'textEnd',
+  ]);
+  assert.ok(events.every(event => event.stepId === 'first' && event.attempt === 0));
+  assert.equal(events[1].delta, '检查命题');
+  assert.equal(events[4].delta, 'A');
+});
+
 test('rememberHistory controls messages and context exposed to Answerer', async () => {
   const survey: Survey = {
     initialStep: 'first',

@@ -103,6 +103,14 @@ export interface SurveyAnswer {
   raw?: unknown;
 }
 
+export type AnswerStreamEvent =
+  | { type: 'thinkingStart' }
+  | { type: 'thinkingDelta'; delta: string }
+  | { type: 'thinkingEnd' }
+  | { type: 'textStart' }
+  | { type: 'textDelta'; delta: string }
+  | { type: 'textEnd' };
+
 export interface SurveyAnswerRequest {
   survey: Survey;
   step: SurveyStep;
@@ -111,6 +119,7 @@ export interface SurveyAnswerRequest {
   prompt: string;
   messages: readonly SurveyMessage[];
   attempt: number;
+  onStream?: (event: AnswerStreamEvent) => void;
 }
 
 export interface Answerer {
@@ -131,6 +140,7 @@ export interface RunSurveyOptions {
   rememberHistory?: boolean;
   random?: () => number;
   onEvent?: (event: SurveyEvent) => void;
+  onAnswerStream?: (event: AnswerStreamEvent & { stepId: string; attempt: number }) => void;
 }
 
 export interface RunSurveyResult {

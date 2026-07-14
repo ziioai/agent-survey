@@ -4,7 +4,7 @@ import path from 'node:path';
 import { loadSurvey, resolveSurveyPath, runSurvey } from './index.ts';
 import { createTranscriptWriter } from './node.ts';
 import { createPiAnswerer } from './pi.ts';
-import type { SurveyEvent, SurveyVariables } from './types.ts';
+import type { AnswerStreamEvent, SurveyEvent, SurveyVariables } from './types.ts';
 
 interface CliArgs {
   surveyPath?: string;
@@ -15,6 +15,7 @@ interface CliArgs {
   maxSteps: number;
   maxRetries: number;
   rememberHistory: boolean;
+  thinking: boolean;
 }
 
 function parseValue(value: string): unknown {
@@ -35,6 +36,7 @@ function parseArgs(argv: string[]): CliArgs {
     maxSteps: 50,
     maxRetries: 3,
     rememberHistory: true,
+    thinking: true,
   };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -50,6 +52,8 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === '--max-retries') parsed.maxRetries = Number(next());
     else if (arg === '--no-history') parsed.rememberHistory = false;
     else if (arg === '--history') parsed.rememberHistory = true;
+    else if (arg === '--no-thinking') parsed.thinking = false;
+    else if (arg === '--thinking') parsed.thinking = true;
     else if (arg === '--var') {
       const assignment = next();
       const separator = assignment.indexOf('=');
@@ -85,18 +89,49 @@ function loadBaseUrl(provider: string): string {
   }
 }
 
-function printEvent(event: SurveyEvent): void {
-  if (event.type === 'stepStart') console.log(`─── 第 ${event.stepNumber} 步: ${event.stepId} ───`);
-  else if (event.type === 'answer') console.log(`📥 回答: ${event.text}`);
-  else if (event.type === 'retryPrompt') console.log(`⚠️  回答未通过校验，进行第 ${event.attempt} 次重试`);
-  else if (event.type === 'route') console.log(`➡️  下一步: ${event.target || '(结束)'}\n`);
+function createTerminalPrinter(): {
+  printEvent(event: SurveyEvent): void;
+  printStream(event: AnswerStreamEvent): void;
+} {
+  let streamedText = false;
+  let activeStream: 'thinking' | 'text' | null = null;
+  const start = (kind: 'thinking' | 'text'): void => {
+    if (activeStream) process.stdout.write('\n');
+    process.stdout.write(kind === 'thinking' ? '🧠 思考:\n' : '💬 回答:\n');
+    activeStream = kind;
+  };
+  const end = (kind: 'thinking' | 'text'): void => {
+    if (activeStream === kind) process.stdout.write('\n');
+    activeStream = null;
+  };
+
+  return {
+    printStream(event) {
+      if (event.type === 'thinkingStart') start('thinking');
+      else if (event.type === 'thinkingDelta') process.stdout.write(event.delta);
+      else if (event.type === 'thinkingEnd') end('thinking');
+      else if (event.type === 'textStart') start('text');
+      else if (event.type === 'textDelta') {
+        streamedText = true;
+        process.stdout.write(event.delta);
+      } else if (event.type === 'textEnd') end('text');
+    },
+    printEvent(event) {
+      if (event.type === 'stepStart') console.log(`─── 第 ${event.stepNumber} 步: ${event.stepId} ───`);
+      else if (event.type === 'answer') {
+        if (!streamedText) console.log(`💬 回答:\n${event.text}`);
+        streamedText = false;
+      } else if (event.type === 'retryPrompt') console.log(`⚠️  回答未通过校验，进行第 ${event.attempt} 次重试`);
+      else if (event.type === 'route') console.log(`➡️  下一步: ${event.target || '(结束)'}\n`);
+    },
+  };
 }
 
 async function main(): Promise<void> {
   loadEnv(path.join(process.cwd(), '.env'));
   const args = parseArgs(process.argv.slice(2));
   if (!args.surveyPath) {
-    console.error('用法: agent-survey <survey-path> [--config file] [--var key=value] [--model id] [--no-history]');
+    console.error('用法: agent-survey <survey-path> [--config file] [--var key=value] [--model id] [--no-history] [--no-thinking]');
     process.exitCode = 1;
     return;
   }
@@ -115,9 +150,16 @@ async function main(): Promise<void> {
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('未设置 ANTHROPIC_API_KEY');
 
   const transcript = createTranscriptWriter(sourcePath);
-  const answerer = createPiAnswerer({ provider: args.provider, model: args.model, baseUrl });
+  const answerer = createPiAnswerer({
+    provider: args.provider,
+    model: args.model,
+    baseUrl,
+    thinking: args.thinking,
+  });
+  const terminal = createTerminalPrinter();
   console.log(`\n📋 开始问卷: ${survey.name || '未命名'}`);
   console.log(`   Answerer: ${answerer.name}`);
+  console.log(`   思考: ${args.thinking ? '开启' : '关闭'}`);
   console.log(`   JSONL: ${transcript.jsonlPath}`);
   console.log(`   Markdown: ${transcript.markdownPath}\n`);
 
@@ -127,9 +169,10 @@ async function main(): Promise<void> {
     maxSteps: args.maxSteps,
     maxRetries: args.maxRetries,
     rememberHistory: args.rememberHistory,
+    onAnswerStream: event => terminal.printStream(event),
     onEvent(event) {
       transcript.write(event);
-      printEvent(event);
+      terminal.printEvent(event);
     },
   });
   console.log(result.completed ? `✅ 问卷完成，共 ${result.stepCount} 步` : `❌ 问卷中止: ${result.error?.message}`);

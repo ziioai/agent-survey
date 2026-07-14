@@ -152,6 +152,9 @@ export async function runSurvey(survey: Survey, options: RunSurveyOptions): Prom
           prompt: messages.at(-1)?.content || prompt,
           messages: answererMessages,
           attempt: retries,
+          onStream: options.onAnswerStream
+            ? event => options.onAnswerStream?.({ ...event, stepId: step.id, attempt: retries })
+            : undefined,
         }));
       } catch (error) {
         return fail(error, 'answerer', step.id);

@@ -60,6 +60,7 @@ const answerer = createPiAnswerer({
   provider: 'anthropic',
   model: 'deepseek-v4-flash',
   baseUrl: 'https://example.test',
+  thinking: true,
 });
 ```
 
@@ -71,6 +72,10 @@ import { createTranscriptWriter } from 'agent-survey/node';
 const transcript = createTranscriptWriter('./survey.ts');
 await runSurvey(survey, {
   answerer,
+  onAnswerStream(event) {
+    if (event.type === 'thinkingDelta') process.stdout.write(event.delta);
+    if (event.type === 'textDelta') process.stdout.write(event.delta);
+  },
   onEvent: event => transcript.write(event),
 });
 ```
@@ -105,13 +110,18 @@ pnpm start flows/configurable-survey --var topic=狗
 pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
 pnpm start flows/poem-memory --no-history
 pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。'
+pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。' --no-thinking
 ```
+
+CLI 会把思考和回答分别流式输出到终端。思考默认开启；使用 `--no-thinking`
+关闭，或使用 `--thinking` 显式开启。开关只配置 pi-ai Answerer，不是 Survey 字段。
 
 CLI 从 `ANTHROPIC_API_KEY` 和 `~/.pi/agent/models.json` 读取 provider 配置。
 这些配置属于 CLI/Answerer，不属于 Survey。
 
 如果 Answerer 在 opaque `SurveyAnswer.raw` 中返回 thinking，Markdown transcript
-会将模型思考内容记录在可展开区域中。
+会将模型思考内容记录在可展开区域中。流式增量不会重复写入 transcript，最终响应
+只记录一次。
 
 ## 仓库开发
 

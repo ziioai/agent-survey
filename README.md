@@ -62,6 +62,7 @@ const answerer = createPiAnswerer({
   provider: 'anthropic',
   model: 'deepseek-v4-flash',
   baseUrl: 'https://example.test',
+  thinking: true,
 });
 ```
 
@@ -73,6 +74,10 @@ import { createTranscriptWriter } from 'agent-survey/node';
 const transcript = createTranscriptWriter('./survey.ts');
 await runSurvey(survey, {
   answerer,
+  onAnswerStream(event) {
+    if (event.type === 'thinkingDelta') process.stdout.write(event.delta);
+    if (event.type === 'textDelta') process.stdout.write(event.delta);
+  },
   onEvent: event => transcript.write(event),
 });
 ```
@@ -109,14 +114,21 @@ pnpm start flows/configurable-survey --var topic=dog
 pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
 pnpm start flows/poem-memory --no-history
 pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。'
+pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。' --no-thinking
 ```
+
+The CLI streams thinking and answer text to the terminal. Thinking is enabled
+by default; use `--no-thinking` to disable it and `--thinking` to enable it
+explicitly. These switches configure the pi-ai Answerer and are not Survey
+fields.
 
 The CLI reads `ANTHROPIC_API_KEY` and the selected provider's `baseUrl` from
 `~/.pi/agent/models.json`. These settings belong to the CLI/Answerer, not the
 Survey.
 
 Markdown transcripts include model thinking when the Answerer returns it in the
-opaque `SurveyAnswer.raw` response.
+opaque `SurveyAnswer.raw` response. Streaming deltas are not duplicated in the
+transcript; it records the final response once.
 
 ## Repository Development
 
