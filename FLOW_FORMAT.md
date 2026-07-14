@@ -1,49 +1,107 @@
-# Flow format
+# Survey format
 
-Each step can use at most one validation mechanism and one routing mechanism.
-
-## Answer validation
-
-Use `validateRegex` for regular-expression validation. It has the same
-`pattern` and `flags` fields as a regex route, without `target`:
-
-```json
-"validateRegex": {
-  "pattern": "^[A-C]$",
-  "flags": "i"
-}
-```
-
-Use `validateFn` for validation that depends on variables, answer history, or
-other JavaScript logic. It names an ESM export from `flow.js`:
-
-```json
-"validateFn": "isUniqueAnswer"
-```
-
-```js
-export async function isUniqueAnswer(answer, context, step) {
-  return !context.variables.answersSeen.includes(answer);
-}
-```
-
-The function receives the answer, current context, and step definition, and
-must return a boolean (or a promise of one). `false` triggers the normal retry
-flow. A missing function, thrown error, or non-boolean result stops the flow as
-a validation error. If neither validation field is present, the answer is
-accepted without validation.
-
-## Regex routing
+`Survey` is a questionnaire definition, not a model or execution configuration.
 
 ```ts
-type JumpRegexRouter = {
-  pattern: string;
-  flags: string;
-  target: string;
-}[];
+interface Survey {
+  name?: string;
+  description?: string;
+  instructions?: string;
+  initialStep: string;
+  steps: SurveyStep[];
+  initialVariables?: Record<string, unknown>;
+  inputs?: Record<string, SurveyInputDefinition>;
+  functionDict?: FunctionDict;
+}
 ```
 
-Routes are tested in array order. The first match wins. No match is a flow error.
+Provider, model, API credentials, token limits, timeouts, retry counts, maximum
+steps, logging, and process behavior belong to `Answerer` or
+`RunSurveyOptions`.
+
+## TypeScript and JavaScript
+
+Module surveys default-export the complete object. Real functions go directly
+in `validateFn` and `jumpFn`:
+
+```ts
+import type { Survey } from 'agent-survey';
+
+const survey = {
+  name: 'Example',
+  initialStep: 'question',
+  steps: [{
+    id: 'question',
+    prompt: 'Enter a short answer.',
+    validateFn: answer => answer.length <= 20,
+    jumpFn: () => null,
+  }],
+} satisfies Survey;
+
+export default survey;
+```
+
+Both functions receive `(answer, context, step)`. `validateFn` returns boolean
+or `Promise<boolean>`. `jumpFn` returns the next step ID, `null`, or a promise.
+
+## JSON and functionDict
+
+JSON uses function names because it cannot contain functions:
+
+```json
+{
+  "initialStep": "question",
+  "steps": [{
+    "id": "question",
+    "prompt": "Enter a short answer.",
+    "validateFnName": "isShort",
+    "jumpFnName": "finish"
+  }]
+}
+```
+
+A sibling `functions.ts` or `functions.js` exports the dictionary:
+
+```ts
+import type { FunctionDict } from 'agent-survey';
+
+export const functionDict = {
+  isShort: answer => answer.length <= 20,
+  finish: () => null,
+} satisfies FunctionDict;
+
+export default functionDict;
+```
+
+The loader attaches it as `Survey.functionDict` before checking references.
+Programmatic callers may put `functionDict` directly on the Survey.
+
+## SurveyStep
+
+```ts
+interface SurveyStep {
+  id: string;
+  prompt: string;
+  formatHint?: string;
+  retryPrompt?: string;
+
+  validateRegex?: { pattern: string; flags: string };
+  validateFn?: ValidateFn;
+  validateFnName?: string;
+
+  jumpRegexRouter?: JumpRegexRoute[];
+  jumpFn?: JumpFn;
+  jumpFnName?: string;
+
+  saveAs?: string;
+  appendAs?: string;
+}
+```
+
+A step may use at most one validation mechanism and one routing mechanism.
+With no validator, the answer is accepted. With no router, the Survey ends.
+
+Regex routes are checked in order:
 
 ```json
 "jumpRegexRouter": [
@@ -52,66 +110,21 @@ Routes are tested in array order. The first match wins. No match is a flow error
 ]
 ```
 
-## Function routing
+## Context and templates
 
-`jumpFn` names an ESM export from `flow.js`:
+- `saveAs` saves an answer to `context.variables`.
+- `appendAs` appends an answer to an array in `context.variables`.
+- `answers.<stepId>` is the latest valid answer.
+- `answerHistory.<stepId>` contains all valid answers for repeated visits.
+- `visits.<stepId>` is the visit count including the current visit.
+- `initialVariables` initializes internal Survey state.
 
-```js
-export function chooseNext(answer, context, step) {
-  return context.variables.items.length < 3 ? 'collect' : 'finish';
-}
-```
+Templates use `{{path.to.value}}` in `instructions`, `prompt`, `formatHint`,
+`retryPrompt`, `validateRegex.pattern`, regex route patterns, and targets.
 
-The function can be async and must return a step ID or `null`.
+## External inputs
 
-## Variables and templates
-
-- `saveAs`: save the current answer as a scalar variable.
-- `appendAs`: append the current answer to an array variable.
-- `answers.<stepId>`: latest valid answer for a step.
-- `answerHistory.<stepId>`: all valid answers from repeated visits.
-- `visits.<stepId>`: number of visits to a step, including the current visit.
-- Initial values come from top-level `variables`.
-
-Templates use `{{path.to.value}}` and work in `system_prompt`, `prompt`,
-`format_hint`, `retry_prompt`, `validateRegex.pattern`, regex route patterns,
-and route targets.
-
-```json
-{
-  "variables": { "notes": [] },
-  "steps": [{
-    "id": "details",
-    "prompt": "{{name}}，目前已经记录：{{notes}}",
-    "appendAs": "notes"
-  }]
-}
-```
-
-`max_steps` defaults to 50 and stops accidental infinite loops.
-
-## Running and run logs
-
-```sh
-npm start -- flows/adaptive-planner
-```
-
-Every run automatically writes both machine-readable JSONL and readable
-Markdown using the same base name:
-
-```text
-runs/<flow>-<timestamp>-<pid>.jsonl
-runs/<flow>-<timestamp>-<pid>.md
-```
-
-Both formats include rendered step prompts, pi assistant responses, validation
-failures and retries, accepted answers, context snapshots, routes, errors, and
-the final run status.
-
-## User input variables
-
-Declare configurable inputs in `flow.json`. Each input can have a `default`,
-can be marked `required`, and can include a human-readable `description`:
+`inputs` declares values supplied by the caller:
 
 ```json
 {
@@ -120,21 +133,33 @@ can be marked `required`, and can include a human-readable `description`:
       "description": "被询问的事物或活动",
       "default": "猫"
     }
-  },
-  "steps": [{
-    "id": "question",
-    "prompt": "你喜欢{{topic}}吗？"
-  }]
+  }
 }
 ```
 
-Override inputs on the command line or with a mounted JSON file:
+Library callers pass them through `RunSurveyOptions.inputValues`. The CLI
+merges `--config` first and then repeated `--var` overrides:
 
 ```sh
-npm start -- flows/configurable-survey --var topic=狗
-npm start -- flows/configurable-survey --config /mounted/inputs.json
+pnpm start flows/configurable-survey --var topic=狗
 ```
 
-The external file is a plain JSON object such as `{ "topic": "逛街" }`.
-`--var` can be repeated. Precedence is default, then `--config`, then `--var`.
-Unknown input names are rejected to catch configuration mistakes.
+Unknown input names are rejected.
+
+## Runtime
+
+The core runner is infrastructure-neutral:
+
+```ts
+await runSurvey(survey, {
+  answerer,
+  inputValues,
+  maxSteps: 50,
+  maxRetries: 3,
+  onEvent,
+});
+```
+
+`Answerer` receives the rendered instructions, prompt, message history, current
+step, and context. `onEvent` can drive logs, a UI, metrics, or transcripts
+without coupling those concerns to the Survey.

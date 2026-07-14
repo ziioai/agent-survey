@@ -1,64 +1,115 @@
 # agent-survey
 
 - [English](README.md)
-- 基于 `pi-ai` 的问卷与流程运行器。
-- 支持分支、循环、模板、用户输入、校验、重试和完整运行记录。
-
-## 环境要求
-
-- Node.js 20 或更高版本。
-- 在 `.env` 或环境变量中配置 `ANTHROPIC_API_KEY`。
-- 在 `~/.pi/agent/models.json` 中配置 Anthropic 兼容的 `baseUrl`。
+- 一个 TypeScript 优先的问卷引擎。
+- 问卷可以使用 TypeScript、JavaScript 或 JSON 定义。
+- 核心包不假设模型、provider、CLI、控制台或文件系统。
 
 ## 安装
 
-- `pnpm install`
+```sh
+pnpm add agent-survey
+```
 
-## 运行
+Node.js 22.19 或更高版本也可以直接运行仓库中的 TypeScript 源码。
 
-- `npm start -- flows/survey`
-- `npm start -- flows/adaptive-planner`
-- `npm start -- flows/configurable-survey --var topic=狗`
-- `npm start -- flows/configurable-survey --config /mounted/inputs.json`
+## 核心 API
 
-## 用户输入变量
+`Survey` 只描述问卷。调用方把 `Answerer` 和运行策略传给 `runSurvey`：
 
-- 在 `flow.inputs` 中声明可配置输入。
-- 按需配置 `default`、`required` 和 `description`。
-- 使用 `--config` 挂载 JSON 配置文件。
-- 使用可重复的 `--var key=value` 覆盖单个变量。
-- 优先级：默认值、`--config`、`--var`。
-- 未声明的输入变量会直接报错。
+```ts
+import { runSurvey, type Survey } from 'agent-survey';
 
-## 流程能力
+const survey: Survey = {
+  name: '改进建议',
+  instructions: '请简洁作答。',
+  initialStep: 'question',
+  steps: [{
+    id: 'question',
+    prompt: '我们最应该改善什么？',
+    validateFn: answer => answer.length >= 2,
+    saveAs: 'suggestion',
+  }],
+};
 
-- `validateRegex` 执行正则回答校验。
-- `validateFn` 执行同步或异步 JavaScript 回答校验。
-- `jumpRegexRouter` 按顺序执行正则路由。
-- `jumpFn` 执行同步或异步 JavaScript 路由。
-- `saveAs` 保存单值变量。
-- `appendAs` 累积数组变量。
-- 支持 `{{variable}}`、`{{answers.stepId}}`、`{{answerHistory.stepId}}` 和 `{{visits.stepId}}` 模板。
-- 支持动态问题、正则校验规则、重试提示和路由目标。
-- 使用 `max_steps` 防止无限循环。
+const result = await runSurvey(survey, {
+  answerer: {
+    name: 'my-answerer',
+    answer: async request => getAnswer(request.prompt),
+  },
+  maxSteps: 50,
+  maxRetries: 3,
+});
+```
 
-## 运行记录
+模型选择、provider 凭据、超时、最大步骤数、重试次数、日志和进程行为都不是
+Survey 字段。
 
-- `runs/<flow>-<timestamp>-<pid>.jsonl` 用于程序处理。
-- `runs/<flow>-<timestamp>-<pid>.md` 用于阅读。
-- Markdown 包含提问、回答、模型思考、Token、重试、路由、变量、错误和最终状态。
-- JSONL 包含完整 pi 响应和上下文快照。
+## 可选适配器
 
-## 示例流程
+pi-ai 适配器通过独立子路径导入：
 
-- `flows/survey` 演示正则路由和函数路由。
-- `flows/adaptive-planner` 演示正则/函数校验、循环、答案累积、综合生成和退回修订。
-- `flows/configurable-survey` 演示默认输入和外部输入。
+```ts
+import { createPiAnswerer } from 'agent-survey/pi';
 
-## 格式参考
+const answerer = createPiAnswerer({
+  provider: 'anthropic',
+  model: 'deepseek-v4-flash',
+  baseUrl: 'https://example.test',
+});
+```
 
-- [Flow 格式](FLOW_FORMAT.md)
+Node transcript 工具也与核心分离：
 
-## 测试
+```ts
+import { createTranscriptWriter } from 'agent-survey/node';
 
-- `npm test`
+const transcript = createTranscriptWriter('./survey.ts');
+await runSurvey(survey, {
+  answerer,
+  onEvent: event => transcript.write(event),
+});
+```
+
+## 问卷来源
+
+`loadSurvey(path)` 直接返回一个完整 `Survey`。传入目录时按以下顺序发现：
+
+1. `survey.ts`
+2. `survey.js`
+3. `survey.mjs`
+4. `survey.mts`
+5. `flow.json`
+
+TypeScript 和 JavaScript 可以把真实函数直接放进 `jumpFn`、`validateFn`。
+JSON 使用 `jumpFnName`、`validateFnName`，并可通过同目录的
+`functions.ts` 或 `functions.js` 提供 `Survey.functionDict`。
+
+完整约定见 [Survey 格式](FLOW_FORMAT.md)。
+
+## CLI
+
+CLI 只是便利封装，负责组合核心、pi-ai Answerer、环境配置、终端输出和 transcript：
+
+```sh
+pnpm start flows/survey
+pnpm start flows/adaptive-planner --model deepseek-v4-flash
+pnpm start flows/configurable-survey --var topic=狗
+pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
+```
+
+CLI 从 `ANTHROPIC_API_KEY` 和 `~/.pi/agent/models.json` 读取 provider 配置。
+这些配置属于 CLI/Answerer，不属于 Survey。
+
+## 仓库开发
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm check
+```
+
+发布包从 `dist/` 提供 ESM JavaScript 和类型声明，包含根入口、`./pi`、`./node`
+子路径以及 `agent-survey` CLI。

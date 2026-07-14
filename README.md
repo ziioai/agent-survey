@@ -1,64 +1,118 @@
 # agent-survey
 
 - [中文文档](README-CN.md)
-- Survey and workflow runner powered by `pi-ai`.
-- Supports branching, loops, templates, user inputs, validation, retries, and complete transcripts.
-
-## Requirements
-
-- Node.js 20 or later.
-- `ANTHROPIC_API_KEY` in `.env` or the environment.
-- Anthropic-compatible `baseUrl` in `~/.pi/agent/models.json`.
+- A TypeScript-first survey engine.
+- Survey definitions can be TypeScript, JavaScript, or JSON.
+- The core package has no model, provider, CLI, console, or filesystem assumptions.
 
 ## Install
 
-- `pnpm install`
+```sh
+pnpm add agent-survey
+```
 
-## Run
+Node.js 22.19 or later can also run the repository's TypeScript source directly.
 
-- `npm start -- flows/survey`
-- `npm start -- flows/adaptive-planner`
-- `npm start -- flows/configurable-survey --var topic=dog`
-- `npm start -- flows/configurable-survey --config /mounted/inputs.json`
+## Core API
 
-## User Inputs
+`Survey` describes only the questionnaire. The caller supplies an `Answerer`
+and runtime policy to `runSurvey`:
 
-- Declare inputs under `flow.inputs`.
-- Add `default`, `required`, and `description` as needed.
-- Override values with `--config`.
-- Override individual values with repeatable `--var key=value` arguments.
-- Precedence: default, `--config`, `--var`.
-- Unknown input names are rejected.
+```ts
+import { runSurvey, type Survey } from 'agent-survey';
 
-## Flow Features
+const survey: Survey = {
+  name: 'Example',
+  instructions: 'Answer concisely.',
+  initialStep: 'question',
+  steps: [{
+    id: 'question',
+    prompt: 'What should we improve?',
+    validateFn: answer => answer.length >= 2,
+    saveAs: 'suggestion',
+  }],
+};
 
-- `validateRegex` for regular-expression answer validation.
-- `validateFn` for synchronous or asynchronous JavaScript validation.
-- `jumpRegexRouter` for ordered regular-expression routing.
-- `jumpFn` for synchronous or asynchronous JavaScript routing.
-- `saveAs` for scalar variables.
-- `appendAs` for accumulated variables.
-- `{{variable}}`, `{{answers.stepId}}`, `{{answerHistory.stepId}}`, and `{{visits.stepId}}` templates.
-- Dynamic prompts, regex validation patterns, retry prompts, and route targets.
-- `max_steps` protection for loops.
+const result = await runSurvey(survey, {
+  answerer: {
+    name: 'my-answerer',
+    answer: async request => getAnswer(request.prompt),
+  },
+  maxSteps: 50,
+  maxRetries: 3,
+});
+```
 
-## Transcripts
+Model selection, provider credentials, timeouts, maximum steps, retry counts,
+logging, and process behavior are not Survey fields.
 
-- `runs/<flow>-<timestamp>-<pid>.jsonl` for machine processing.
-- `runs/<flow>-<timestamp>-<pid>.md` for reading.
-- Markdown includes prompts, answers, model thinking, token usage, retries, routes, variables, errors, and final status.
-- JSONL includes complete pi assistant responses and context snapshots.
+## Optional Adapters
 
-## Examples
+The pi-ai adapter is an explicit subpath import:
 
-- `flows/survey` demonstrates regex and function routing.
-- `flows/adaptive-planner` demonstrates regex/function validation, loops, accumulated answers, synthesis, and revision.
-- `flows/configurable-survey` demonstrates default and externally supplied inputs.
+```ts
+import { createPiAnswerer } from 'agent-survey/pi';
 
-## Reference
+const answerer = createPiAnswerer({
+  provider: 'anthropic',
+  model: 'deepseek-v4-flash',
+  baseUrl: 'https://example.test',
+});
+```
 
-- [Flow format](FLOW_FORMAT.md)
+Node transcript helpers are separate from the core:
 
-## Test
+```ts
+import { createTranscriptWriter } from 'agent-survey/node';
 
-- `npm test`
+const transcript = createTranscriptWriter('./survey.ts');
+await runSurvey(survey, {
+  answerer,
+  onEvent: event => transcript.write(event),
+});
+```
+
+## Survey Sources
+
+`loadSurvey(path)` returns one complete `Survey`. Directory discovery order:
+
+1. `survey.ts`
+2. `survey.js`
+3. `survey.mjs`
+4. `survey.mts`
+5. `flow.json`
+
+TypeScript and JavaScript can put real functions directly in `jumpFn` and
+`validateFn`. JSON uses `jumpFnName` and `validateFnName`; an optional sibling
+`functions.ts` or `functions.js` supplies `Survey.functionDict`.
+
+See [Survey format](FLOW_FORMAT.md) for the complete contract.
+
+## CLI
+
+The CLI is a convenience wrapper that combines the core, the pi-ai adapter,
+environment configuration, terminal output, and transcript files:
+
+```sh
+pnpm start flows/survey
+pnpm start flows/adaptive-planner --model deepseek-v4-flash
+pnpm start flows/configurable-survey --var topic=dog
+pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
+```
+
+The CLI reads `ANTHROPIC_API_KEY` and the selected provider's `baseUrl` from
+`~/.pi/agent/models.json`. These settings belong to the CLI/Answerer, not the
+Survey.
+
+## Repository Development
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm check
+```
+
+The package publishes ESM JavaScript and declarations from `dist/`, with root,
+`./pi`, and `./node` exports plus the `agent-survey` CLI binary.
