@@ -1,0 +1,21 @@
+{
+  "name": "agent-survey",
+  "version": "0.0.1",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "start": "node run-flow.js",
+    "pi": "source .env && pi --provider anthropic --model deepseek-v4-flash",
+    "pi-ai": "source .env && pi-ai",
+    "test": "node --test run-flow.test.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@earendil-works/pi-agent-core": "^0.80.6",
+    "@earendil-works/pi-ai": "^0.80.6",
+    "@earendil-works/pi-coding-agent": "^0.80.6"
+  }
+}

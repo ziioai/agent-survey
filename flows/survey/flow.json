@@ -1,0 +1,51 @@
+{
+  "name": "饮食习惯调查",
+  "description": "一个简单的饮食习惯问卷，演示跳转逻辑",
+  "system_prompt": "你正在认真回答一份饮食习惯问卷。选择题只回答选项字母，开放题按题目要求简洁作答。",
+  "initial_step": "q1",
+  "provider": "anthropic",
+  "model": "deepseek-v4-flash",
+  "steps": [
+    {
+      "id": "q1",
+      "prompt": "第一题\n\n你喜欢吃青菜吗？\nA 是\nB 否",
+      "format_hint": "只可以回答 A 或 B，不要回应任何其他内容。",
+      "retry_prompt": "回答不符合要求，请只回答选项字母 A 或 B，不要回应任何其他内容。",
+      "validateRegex": { "pattern": "^[A-B]$", "flags": "i" },
+      "jumpRegexRouter": [
+        { "pattern": "^A$", "flags": "i", "target": "q2" },
+        { "pattern": "^B$", "flags": "i", "target": "q3" }
+      ],
+      "max_retries": 3
+    },
+    {
+      "id": "q2",
+      "prompt": "第二题\n\n你喜欢吃水果吗？\nA 是\nB 否",
+      "format_hint": "只可以回答 A 或 B，不要回应任何其他内容。",
+      "retry_prompt": "回答不符合要求，请只回答选项字母 A 或 B，不要回应任何其他内容。",
+      "validateRegex": { "pattern": "^[A-B]$", "flags": "i" },
+      "jumpRegexRouter": [
+        { "pattern": "^[A-B]$", "flags": "i", "target": "q3" }
+      ],
+      "max_retries": 3
+    },
+    {
+      "id": "q3",
+      "prompt": "第三题\n\n你喜欢吃肉吗？\nA 是\nB 否",
+      "format_hint": "只可以回答 A 或 B，不要回应任何其他内容。",
+      "retry_prompt": "回答不符合要求，请只回答选项字母 A 或 B，不要回应任何其他内容。",
+      "validateRegex": { "pattern": "^[A-B]$", "flags": "i" },
+      "jumpFn": "routeQ3",
+      "max_retries": 3
+    },
+    {
+      "id": "end_survey",
+      "prompt": "感谢你完成本次调查。请根据刚才的回答，用一句话概括自己的饮食习惯。",
+      "format_hint": "只输出总结，长度为 2 到 50 个字符。",
+      "retry_prompt": "请用 2 到 50 个字符简要总结自己的饮食习惯。",
+      "validateRegex": { "pattern": "^.{2,50}$", "flags": "u" },
+      "saveAs": "summary",
+      "max_retries": 2
+    }
+  ]
+}
