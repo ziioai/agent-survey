@@ -39,8 +39,12 @@ const result = await runSurvey(survey, {
   },
   maxSteps: 50,
   maxRetries: 3,
+  rememberHistory: true,
 });
 ```
+
+`rememberHistory` 默认为 `true`。设为 `false` 后，Answerer 每次只能看到当前
+prompt 和一个空的 context 视图；运行器内部仍保留完整状态，用于校验、路由和结果汇总。
 
 模型选择、provider 凭据、超时、最大步骤数、重试次数、日志和进程行为都不是
 Survey 字段。
@@ -96,10 +100,14 @@ pnpm start flows/survey
 pnpm start flows/adaptive-planner --model deepseek-v4-flash
 pnpm start flows/configurable-survey --var topic=狗
 pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
+pnpm start flows/poem-memory --no-history
 ```
 
 CLI 从 `ANTHROPIC_API_KEY` 和 `~/.pi/agent/models.json` 读取 provider 配置。
 这些配置属于 CLI/Answerer，不属于 Survey。
+
+如果 Answerer 在 opaque `SurveyAnswer.raw` 中返回 thinking，Markdown transcript
+会将模型思考内容记录在可展开区域中。
 
 ## 仓库开发
 

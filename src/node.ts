@@ -10,6 +10,17 @@ function codeBlock(value: unknown, language = 'text'): string {
   return `${fence}${language}\n${content}\n${fence}`;
 }
 
+function extractThinking(raw: unknown): string {
+  if (!raw || typeof raw !== 'object') return '';
+  const content = (raw as { content?: unknown }).content;
+  if (!Array.isArray(content)) return '';
+  return content
+    .filter(part => part && typeof part === 'object' && (part as any).type === 'thinking')
+    .map(part => String((part as any).thinking || ''))
+    .filter(Boolean)
+    .join('\n\n');
+}
+
 export function formatMarkdownEvent(event: SurveyEvent): string {
   switch (event.type) {
     case 'runStart':
@@ -18,6 +29,7 @@ export function formatMarkdownEvent(event: SurveyEvent): string {
         '',
         `- 开始时间: ${event.timestamp}`,
         `- Answerer: \`${event.answerer || '(未命名)'}\``,
+        `- 历史记忆: ${event.rememberHistory === false ? '关闭' : '开启'}`,
         '',
         '## 初始变量',
         '',
@@ -33,12 +45,25 @@ export function formatMarkdownEvent(event: SurveyEvent): string {
         '',
         codeBlock(event.prompt),
       ].join('\n');
-    case 'answer':
-      return [
+    case 'answer': {
+      const thinking = extractThinking(event.raw);
+      const lines = [
         `### 回答${event.attempt ? `（重试 ${event.attempt}）` : ''}`,
         '',
         codeBlock(event.text),
-      ].join('\n');
+      ];
+      if (thinking) {
+        lines.push(
+          '',
+          '<details><summary>模型思考</summary>',
+          '',
+          codeBlock(thinking),
+          '',
+          '</details>',
+        );
+      }
+      return lines.join('\n');
+    }
     case 'validationFailed':
       return `> 回答校验失败（第 ${event.attempt} 次回答）：${event.functionName || event.pattern || event.validator}`;
     case 'retryPrompt':

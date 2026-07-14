@@ -161,6 +161,34 @@ test('loads JavaScript and TypeScript Survey modules', async () => {
   assert.equal(typeof typescript.steps.find(step => step.id === 'focus')?.validateFn, 'function');
 });
 
+test('poem memory Survey never includes previous content in later prompts', async () => {
+  const survey = await loadSurvey('flows/poem-memory');
+  const scripted = ['静夜思', '床前明月光，', '疑是地上霜。', '举头望明月，', '低头思故乡。'];
+  const seenPrompts: string[] = [];
+  const result = await runSurvey(survey, {
+    rememberHistory: false,
+    answerer: {
+      answer(request) {
+        seenPrompts.push(request.prompt);
+        assert.equal(request.messages.length, 1);
+        assert.deepEqual(request.context.answers, {});
+        assert.deepEqual(request.context.variables, {});
+        return scripted.shift()!;
+      },
+    },
+  });
+  assert.equal(result.completed, true);
+  assert.deepEqual(result.context.variables.lines, [
+    '床前明月光，',
+    '疑是地上霜。',
+    '举头望明月，',
+    '低头思故乡。',
+  ]);
+  for (const prompt of seenPrompts.slice(1)) {
+    assert.doesNotMatch(prompt, /静夜思|床前明月光|疑是地上霜|举头望明月|低头思故乡/);
+  }
+});
+
 test('adaptive planner accepts natural Chinese spacing in weekly hours', async () => {
   const survey = await loadSurvey('flows/adaptive-planner');
   const step = survey.steps.find(candidate => candidate.id === 'synthesis');
@@ -263,6 +291,48 @@ test('runSurvey keeps opaque Answerer responses in later message history', async
   assert.equal(result.completed, true);
 });
 
+test('rememberHistory controls messages and context exposed to Answerer', async () => {
+  const survey: Survey = {
+    initialStep: 'first',
+    initialVariables: { secret: 'state' },
+    steps: [
+      { id: 'first', prompt: 'first', saveAs: 'firstAnswer', jumpFn: () => 'second' },
+      { id: 'second', prompt: 'second' },
+    ],
+  };
+
+  let remembered = false;
+  await runSurvey(survey, {
+    answerer: {
+      answer(request) {
+        if (request.step.id === 'second') {
+          remembered = request.messages.length === 3
+            && request.context.answers.first === 'one'
+            && request.context.variables.firstAnswer === 'one';
+        }
+        return request.step.id === 'first' ? 'one' : 'two';
+      },
+    },
+  });
+  assert.equal(remembered, true);
+
+  let forgotten = false;
+  await runSurvey(survey, {
+    rememberHistory: false,
+    answerer: {
+      answer(request) {
+        if (request.step.id === 'second') {
+          forgotten = request.messages.length === 1
+            && Object.keys(request.context.answers).length === 0
+            && Object.keys(request.context.variables).length === 0;
+        }
+        return request.step.id === 'first' ? 'one' : 'two';
+      },
+    },
+  });
+  assert.equal(forgotten, true);
+});
+
 test('runtime limits belong to RunSurveyOptions', async () => {
   const survey: Survey = {
     initialStep: 'loop',
@@ -280,14 +350,29 @@ test('optional Node transcript writer records core events', () => {
   const directory = mkdtempSync(path.join(tmpdir(), 'agent-survey-'));
   try {
     const transcript = createTranscriptWriter('/surveys/example/survey.ts', directory);
-    transcript.write({ type: 'runStart', survey: { name: 'example' }, initialVariables: {} });
+    transcript.write({
+      type: 'runStart',
+      survey: { name: 'example' },
+      rememberHistory: false,
+      initialVariables: {},
+    });
+    transcript.write({
+      type: 'answer',
+      text: 'A',
+      attempt: 0,
+      raw: { content: [{ type: 'thinking', thinking: '先检查约束。' }] },
+    });
     transcript.write({ type: 'runEnd', status: 'completed', stepCount: 0, context: {} });
     const events = readFileSync(transcript.jsonlPath, 'utf-8')
       .trim()
       .split('\n')
       .map(line => JSON.parse(line));
-    assert.deepEqual(events.map(event => event.type), ['runStart', 'runEnd']);
-    assert.match(readFileSync(transcript.markdownPath, 'utf-8'), /## 问卷完成/);
+    assert.deepEqual(events.map(event => event.type), ['runStart', 'answer', 'runEnd']);
+    const markdown = readFileSync(transcript.markdownPath, 'utf-8');
+    assert.match(markdown, /<summary>模型思考<\/summary>/);
+    assert.match(markdown, /先检查约束。/);
+    assert.match(markdown, /历史记忆: 关闭/);
+    assert.match(markdown, /## 问卷完成/);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

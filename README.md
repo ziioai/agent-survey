@@ -40,8 +40,13 @@ const result = await runSurvey(survey, {
   },
   maxSteps: 50,
   maxRetries: 3,
+  rememberHistory: true,
 });
 ```
+
+`rememberHistory` defaults to `true`. Set it to `false` to expose only the
+current prompt and an empty context view to the Answerer. The runner still keeps
+its private context for validation, routing, and final results.
 
 Model selection, provider credentials, timeouts, maximum steps, retry counts,
 logging, and process behavior are not Survey fields.
@@ -98,11 +103,15 @@ pnpm start flows/survey
 pnpm start flows/adaptive-planner --model deepseek-v4-flash
 pnpm start flows/configurable-survey --var topic=dog
 pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
+pnpm start flows/poem-memory --no-history
 ```
 
 The CLI reads `ANTHROPIC_API_KEY` and the selected provider's `baseUrl` from
 `~/.pi/agent/models.json`. These settings belong to the CLI/Answerer, not the
 Survey.
+
+Markdown transcripts include model thinking when the Answerer returns it in the
+opaque `SurveyAnswer.raw` response.
 
 ## Repository Development
 

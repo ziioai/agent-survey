@@ -106,6 +106,7 @@ export interface RunSurveyOptions {
   inputValues?: SurveyVariables;
   maxSteps?: number;
   maxRetries?: number;
+  rememberHistory?: boolean;
   onEvent?: (event: SurveyEvent) => void;
 }
 

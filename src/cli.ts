@@ -14,6 +14,7 @@ interface CliArgs {
   model: string;
   maxSteps: number;
   maxRetries: number;
+  rememberHistory: boolean;
 }
 
 function parseValue(value: string): unknown {
@@ -33,6 +34,7 @@ function parseArgs(argv: string[]): CliArgs {
     model: process.env.SURVEY_MODEL || 'deepseek-v4-flash',
     maxSteps: 50,
     maxRetries: 3,
+    rememberHistory: true,
   };
   for (let index = 0; index < args.length; index++) {
     const arg = args[index];
@@ -46,6 +48,8 @@ function parseArgs(argv: string[]): CliArgs {
     else if (arg === '--model') parsed.model = next();
     else if (arg === '--max-steps') parsed.maxSteps = Number(next());
     else if (arg === '--max-retries') parsed.maxRetries = Number(next());
+    else if (arg === '--no-history') parsed.rememberHistory = false;
+    else if (arg === '--history') parsed.rememberHistory = true;
     else if (arg === '--var') {
       const assignment = next();
       const separator = assignment.indexOf('=');
@@ -92,7 +96,7 @@ async function main(): Promise<void> {
   loadEnv(path.join(process.cwd(), '.env'));
   const args = parseArgs(process.argv.slice(2));
   if (!args.surveyPath) {
-    console.error('用法: agent-survey <survey-path> [--config file] [--var key=value] [--model id]');
+    console.error('用法: agent-survey <survey-path> [--config file] [--var key=value] [--model id] [--no-history]');
     process.exitCode = 1;
     return;
   }
@@ -122,6 +126,7 @@ async function main(): Promise<void> {
     inputValues: { ...fileVariables, ...args.variables },
     maxSteps: args.maxSteps,
     maxRetries: args.maxRetries,
+    rememberHistory: args.rememberHistory,
     onEvent(event) {
       transcript.write(event);
       printEvent(event);

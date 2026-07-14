@@ -45,6 +45,7 @@ export async function runSurvey(survey: Survey, options: RunSurveyOptions): Prom
   validateSurvey(survey);
   const maxSteps = options.maxSteps ?? 50;
   const maxRetries = options.maxRetries ?? 3;
+  const rememberHistory = options.rememberHistory ?? true;
   const steps = new Map(survey.steps.map(step => [step.id, step]));
   const context: SurveyContext = {
     answers: {},
@@ -68,6 +69,7 @@ export async function runSurvey(survey: Survey, options: RunSurveyOptions): Prom
     type: 'runStart',
     survey: { name: survey.name, initialStep: survey.initialStep },
     answerer: options.answerer.name,
+    rememberHistory,
     initialVariables: context.variables,
   });
 
@@ -104,13 +106,19 @@ export async function runSurvey(survey: Survey, options: RunSurveyOptions): Prom
     while (retries <= maxRetries) {
       let response: SurveyAnswer;
       try {
+        const answererMessages = rememberHistory
+          ? [...messages]
+          : [messages.at(-1)!];
+        const answererContext = rememberHistory
+          ? context
+          : { answers: {}, answerHistory: {}, variables: {}, visits: {} };
         response = normalizeAnswer(await options.answerer.answer({
           survey,
           step,
-          context,
+          context: answererContext,
           instructions,
           prompt: messages.at(-1)?.content || prompt,
-          messages: [...messages],
+          messages: answererMessages,
           attempt: retries,
         }));
       } catch (error) {

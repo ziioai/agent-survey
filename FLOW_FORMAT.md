@@ -156,10 +156,20 @@ await runSurvey(survey, {
   inputValues,
   maxSteps: 50,
   maxRetries: 3,
+  rememberHistory: true,
   onEvent,
 });
 ```
 
+`rememberHistory` defaults to `true`. When it is `false`, each Answerer request
+contains only the current user prompt and an empty context view. The runner's
+private context is unaffected, so validators, routers, saved answers, and final
+results still work normally. Explicit values rendered into a prompt remain
+visible; the switch controls automatic history exposure.
+
 `Answerer` receives the rendered instructions, prompt, message history, current
 step, and context. `onEvent` can drive logs, a UI, metrics, or transcripts
 without coupling those concerns to the Survey.
+
+The repository's `flows/poem-memory` Survey uses this mode to ask for a poem
+title and then four individual lines without echoing any previous answer.
