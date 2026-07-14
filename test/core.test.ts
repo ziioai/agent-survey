@@ -5,9 +5,11 @@ import path from 'node:path';
 import test from 'node:test';
 import {
   loadSurvey,
+  parseStepAnswer,
   renderTemplate,
   resolveInitialVariables,
   resolveNextStep,
+  resolveOptionValue,
   resolveSurveyPath,
   runSurvey,
   saveAnswer,
@@ -21,9 +23,11 @@ import { createTranscriptWriter } from '../src/node.ts';
 function createContext(): SurveyContext {
   return {
     answers: {},
+    parsedAnswers: {},
     answerHistory: {},
     variables: { name: '林岚', focuses: [] },
     visits: { focus: 2 },
+    optionMappings: {},
   };
 }
 
@@ -115,6 +119,72 @@ test('validateFnName resolves through Survey.functionDict and enforces boolean',
   await assert.rejects(validateAnswer(badSurvey, step, 'ok', createContext()), /必须返回 boolean/);
 });
 
+test('JSON5 answerFormat retries invalid data and stores parsed answers', async () => {
+  const answers = ['not json5', "{ analyze: '有依据', choice: 'A', }"];
+  const survey: Survey = {
+    initialStep: 'judgment',
+    steps: [{
+      id: 'judgment',
+      prompt: 'judge',
+      answerFormat: {
+        type: 'json5',
+        fields: { analyze: 'string', choice: 'string' },
+      },
+    }],
+  };
+  const result = await runSurvey(survey, {
+    answerer: { answer: () => answers.shift()! },
+    maxRetries: 1,
+  });
+  assert.equal(result.completed, true);
+  assert.deepEqual(result.context.parsedAnswers.judgment, {
+    analyze: '有依据',
+    choice: 'A',
+  });
+});
+
+test('option shuffling keeps configurable labels mapped to stable values', async () => {
+  const survey: Survey = {
+    initialStep: 'choice',
+    steps: [{
+      id: 'choice',
+      prompt: 'choose',
+      answerFormat: { type: 'json5', fields: { analyze: 'string', choice: 'string' } },
+      options: [
+        { value: 'alpha', text: 'Alpha' },
+        { value: 'beta', text: 'Beta' },
+        { value: 'gamma', text: 'Gamma' },
+      ],
+      optionConfig: { shuffle: true, labels: ['1', '2', '3'] },
+      validateFn: (answer, context, step) => {
+        const choice = (parseStepAnswer(step, answer) as any).choice;
+        return resolveOptionValue(context, step.id, choice) !== undefined;
+      },
+      jumpFn: (answer, context, step) => {
+        const choice = (parseStepAnswer(step, answer) as any).choice;
+        context.variables.selected = resolveOptionValue(context, step.id, choice);
+        return null;
+      },
+    }],
+  };
+  const result = await runSurvey(survey, {
+    random: () => 0,
+    answerer: {
+      answer(request) {
+        assert.match(request.prompt, /1 Beta\n2 Gamma\n3 Alpha/);
+        return "{ analyze: '选择当前第一项', choice: '1' }";
+      },
+    },
+  });
+  assert.equal(result.completed, true);
+  assert.equal(result.context.variables.selected, 'beta');
+  assert.deepEqual(result.context.optionMappings.choice, {
+    1: 'beta',
+    2: 'gamma',
+    3: 'alpha',
+  });
+});
+
 test('Survey rejects infrastructure and legacy fields', () => {
   const base = { initialStep: 'q1', steps: [{ id: 'q1', prompt: 'q1' }] };
   assert.doesNotThrow(() => validateSurvey(base));
@@ -161,6 +231,86 @@ test('loads JavaScript and TypeScript Survey modules', async () => {
   assert.equal(typeof typescript.steps.find(step => step.id === 'focus')?.validateFn, 'function');
 });
 
+test('proposition judgment follows true, false, and undecidable branches', async () => {
+  const cases = [
+    { first: 'A', degreeStep: 'correctnessDegree', degreeValue: 'absolute_truth' },
+    { first: 'E', degreeStep: 'errorDegree', degreeValue: 'absolute_falsehood' },
+    { first: 'N2', degreeStep: undefined, degreeValue: undefined },
+  ];
+  for (const testCase of cases) {
+    const survey = await loadSurvey('flows/proposition-judgment');
+    const result = await runSurvey(survey, {
+      inputValues: { proposition: '测试命题' },
+      random: () => 0,
+      answerer: {
+        answer(request) {
+          if (request.step.id === 'initialJudgment') {
+            return `{ analyze: '初步判断', choice: '${testCase.first}' }`;
+          }
+          const mapping = request.context.optionMappings[request.step.id];
+          const label = Object.entries(mapping)
+            .find(([, value]) => value === testCase.degreeValue)?.[0];
+          return `{ analyze: '程度判断', choice: '${label}' }`;
+        },
+      },
+    });
+    assert.equal(result.completed, true);
+    assert.equal(result.context.variables.initialJudgment, testCase.first);
+    assert.equal(result.stepCount, testCase.degreeStep ? 2 : 1);
+    if (testCase.degreeStep) {
+      assert.equal(result.context.variables[testCase.degreeStep === 'correctnessDegree'
+        ? 'correctnessDegree'
+        : 'errorDegree'], testCase.degreeValue);
+    }
+  }
+});
+
+test('existing configurable, JSON, and adaptive surveys regress end to end', async () => {
+  const cases = [
+    {
+      path: 'flows/configurable-survey',
+      inputValues: { topic: '狗' },
+      answers: ['A'],
+      stepCount: 1,
+    },
+    {
+      path: 'flows/survey',
+      inputValues: {},
+      answers: ['A', 'A', 'A', '我喜欢均衡饮食。'],
+      stepCount: 4,
+    },
+    {
+      path: 'flows/adaptive-planner',
+      inputValues: {},
+      answers: [
+        '小智',
+        'A',
+        '5',
+        '减少干扰',
+        '任务分解',
+        '集中注意力',
+        '方案：小智每周5小时，通过减少干扰、任务分解和集中注意力提升专注度。',
+        'A',
+        '立即开始执行',
+      ],
+      stepCount: 9,
+    },
+  ];
+
+  for (const testCase of cases) {
+    const survey = await loadSurvey(testCase.path);
+    const answers = [...testCase.answers];
+    const result = await runSurvey(survey, {
+      inputValues: testCase.inputValues,
+      maxRetries: 0,
+      answerer: { answer: () => answers.shift()! },
+    });
+    assert.equal(result.completed, true, `${testCase.path}: ${result.error?.message}`);
+    assert.equal(result.stepCount, testCase.stepCount);
+    assert.equal(answers.length, 0);
+  }
+});
+
 test('poem memory Survey never includes previous content in later prompts', async () => {
   const survey = await loadSurvey('flows/poem-memory');
   const scripted = ['静夜思', '床前明月光，', '疑是地上霜。', '举头望明月，', '低头思故乡。'];
@@ -195,8 +345,10 @@ test('adaptive planner accepts natural Chinese spacing in weekly hours', async (
   assert.ok(step);
   const context: SurveyContext = {
     answers: {},
+    parsedAnswers: {},
     answerHistory: {},
     visits: {},
+    optionMappings: {},
     variables: {
       name: '小智',
       weeklyHours: '5',

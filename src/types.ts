@@ -3,9 +3,28 @@ export type SurveyVariables = Record<string, any>;
 
 export interface SurveyContext {
   answers: Record<string, string>;
+  parsedAnswers: Record<string, unknown>;
   answerHistory: Record<string, string[]>;
   variables: SurveyVariables;
   visits: Record<string, number>;
+  optionMappings: Record<string, Record<string, string>>;
+}
+
+export type Json5FieldType = 'string' | 'number' | 'boolean' | 'object' | 'array';
+
+export interface Json5AnswerFormat {
+  type: 'json5';
+  fields?: Record<string, Json5FieldType>;
+}
+
+export interface SurveyOption {
+  value: string;
+  text: string;
+}
+
+export interface SurveyOptionConfig {
+  shuffle?: boolean;
+  labels?: string[];
 }
 
 export interface RegexRule {
@@ -48,6 +67,9 @@ export interface SurveyStep {
   prompt: string;
   formatHint?: string;
   retryPrompt?: string;
+  answerFormat?: Json5AnswerFormat;
+  options?: SurveyOption[];
+  optionConfig?: SurveyOptionConfig;
   validateRegex?: RegexRule;
   validateFn?: ValidateFn;
   validateFnName?: string;
@@ -107,6 +129,7 @@ export interface RunSurveyOptions {
   maxSteps?: number;
   maxRetries?: number;
   rememberHistory?: boolean;
+  random?: () => number;
   onEvent?: (event: SurveyEvent) => void;
 }
 

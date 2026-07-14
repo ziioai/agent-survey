@@ -91,6 +91,10 @@ TypeScript and JavaScript can put real functions directly in `jumpFn` and
 `validateFn`. JSON uses `jumpFnName` and `validateFnName`; an optional sibling
 `functions.ts` or `functions.js` supplies `Survey.functionDict`.
 
+Steps can require typed JSON5 answers with `answerFormat`, and can declare
+`options` with configurable labels and optional shuffling. Display labels are
+mapped back to stable option values in `context.optionMappings`.
+
 See [Survey format](FLOW_FORMAT.md) for the complete contract.
 
 ## CLI
@@ -104,6 +108,7 @@ pnpm start flows/adaptive-planner --model deepseek-v4-flash
 pnpm start flows/configurable-survey --var topic=dog
 pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
 pnpm start flows/poem-memory --no-history
+pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。'
 ```
 
 The CLI reads `ANTHROPIC_API_KEY` and the selected provider's `baseUrl` from

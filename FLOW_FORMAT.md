@@ -85,6 +85,17 @@ interface SurveyStep {
   formatHint?: string;
   retryPrompt?: string;
 
+  answerFormat?: {
+    type: 'json5';
+    fields?: Record<string, 'string' | 'number' | 'boolean' | 'object' | 'array'>;
+  };
+
+  options?: Array<{ value: string; text: string }>;
+  optionConfig?: {
+    shuffle?: boolean;
+    labels?: string[];
+  };
+
   validateRegex?: { pattern: string; flags: string };
   validateFn?: ValidateFn;
   validateFnName?: string;
@@ -110,13 +121,60 @@ Regex routes are checked in order:
 ]
 ```
 
+## JSON5 answers
+
+`answerFormat` validates structured answers before any regex or function
+validator runs. Invalid syntax, a non-object root, missing fields, or wrong
+field types trigger the normal retry flow:
+
+```ts
+answerFormat: {
+  type: 'json5',
+  fields: {
+    analyze: 'string',
+    choice: 'string',
+  },
+}
+```
+
+The original answer remains in `context.answers`; the parsed value is stored in
+`context.parsedAnswers`. `parseStepAnswer(step, answer)` exposes the same parser
+to validation and routing functions.
+
+## Configurable options
+
+Options have stable semantic values and separately assigned display labels:
+
+```ts
+options: [
+  { value: 'absolute_truth', text: 'Absolutely true' },
+  { value: 'highly_correct', text: 'Highly correct' },
+],
+optionConfig: {
+  shuffle: true,
+  labels: ['A', 'B'],
+},
+```
+
+Labels are assigned after shuffling, so displayed `A` may represent
+`highly_correct`. The mapping is available as
+`context.optionMappings[step.id]`; use `resolveOptionValue(context, step.id,
+label)` to recover the stable value. Retries retain the same order. Without
+custom labels, `A` through `Z` are used.
+
+The repository's `createPropositionJudgmentSurvey(config)` demonstrates
+`shuffleDegreeOptions` and `degreeOptionLabels` while keeping its first question
+in fixed order.
+
 ## Context and templates
 
 - `saveAs` saves an answer to `context.variables`.
 - `appendAs` appends an answer to an array in `context.variables`.
 - `answers.<stepId>` is the latest valid answer.
+- `parsedAnswers.<stepId>` is the parsed structured answer.
 - `answerHistory.<stepId>` contains all valid answers for repeated visits.
 - `visits.<stepId>` is the visit count including the current visit.
+- `optionMappings.<stepId>` maps displayed option labels to stable values.
 - `initialVariables` initializes internal Survey state.
 
 Templates use `{{path.to.value}}` in `instructions`, `prompt`, `formatHint`,

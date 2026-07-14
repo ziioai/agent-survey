@@ -89,6 +89,9 @@ TypeScript 和 JavaScript 可以把真实函数直接放进 `jumpFn`、`validate
 JSON 使用 `jumpFnName`、`validateFnName`，并可通过同目录的
 `functions.ts` 或 `functions.js` 提供 `Survey.functionDict`。
 
+步骤可通过 `answerFormat` 要求带字段类型的 JSON5 回答，也可声明 `options`，
+配置显示编号和是否洗牌。显示编号会通过 `context.optionMappings` 映射回稳定语义值。
+
 完整约定见 [Survey 格式](FLOW_FORMAT.md)。
 
 ## CLI
@@ -101,6 +104,7 @@ pnpm start flows/adaptive-planner --model deepseek-v4-flash
 pnpm start flows/configurable-survey --var topic=狗
 pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.shopping.json
 pnpm start flows/poem-memory --no-history
+pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。'
 ```
 
 CLI 从 `ANTHROPIC_API_KEY` 和 `~/.pi/agent/models.json` 读取 provider 配置。

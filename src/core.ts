@@ -1,3 +1,4 @@
+import JSON5 from 'json5';
 import type {
   FunctionDict,
   Survey,
@@ -6,6 +7,36 @@ import type {
   SurveyStep,
   SurveyVariables,
 } from './types.ts';
+
+function isFieldType(value: unknown, type: string): boolean {
+  if (type === 'array') return Array.isArray(value);
+  if (type === 'object') return value != null && typeof value === 'object' && !Array.isArray(value);
+  return typeof value === type;
+}
+
+export function parseStepAnswer(step: SurveyStep, answer: string): unknown {
+  if (!step.answerFormat) return answer;
+  if (step.answerFormat.type !== 'json5') throw new Error(`不支持的 answerFormat: ${step.answerFormat.type}`);
+  const parsed = JSON5.parse(answer) as unknown;
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('JSON5 回答必须是对象');
+  }
+  for (const [field, type] of Object.entries(step.answerFormat.fields || {})) {
+    if (!Object.hasOwn(parsed, field)) throw new Error(`JSON5 回答缺少字段: ${field}`);
+    if (!isFieldType((parsed as Record<string, unknown>)[field], type)) {
+      throw new Error(`JSON5 回答字段 ${field} 必须是 ${type}`);
+    }
+  }
+  return parsed;
+}
+
+export function resolveOptionValue(
+  context: SurveyContext,
+  stepId: string,
+  label: string,
+): string | undefined {
+  return context.optionMappings[stepId]?.[label];
+}
 
 function getTemplateValue(context: SurveyContext, key: string): unknown {
   const root = {
@@ -79,6 +110,48 @@ export function validateSurvey(survey: Survey): void {
       throw new Error(`步骤 "${step.id}" 使用了已废弃字段`);
     }
 
+    if (step.answerFormat != null) {
+      if (step.answerFormat.type !== 'json5') {
+        throw new Error(`步骤 "${step.id}" 的 answerFormat.type 只支持 json5`);
+      }
+      for (const [field, type] of Object.entries(step.answerFormat.fields || {})) {
+        if (!field || !['string', 'number', 'boolean', 'object', 'array'].includes(type)) {
+          throw new Error(`步骤 "${step.id}" 的 answerFormat 字段配置无效`);
+        }
+      }
+    }
+
+    if (step.optionConfig && !step.options) {
+      throw new Error(`步骤 "${step.id}" 配置 optionConfig 时必须提供 options`);
+    }
+    if (step.options != null) {
+      if (!Array.isArray(step.options) || step.options.length === 0) {
+        throw new Error(`步骤 "${step.id}" 的 options 必须是非空数组`);
+      }
+      const values = new Set<string>();
+      for (const option of step.options) {
+        if (!option || typeof option.value !== 'string' || !option.value
+          || typeof option.text !== 'string' || !option.text) {
+          throw new Error(`步骤 "${step.id}" 的 option 必须包含非空 value、text 字符串`);
+        }
+        if (values.has(option.value)) throw new Error(`步骤 "${step.id}" 的 option value 重复: ${option.value}`);
+        values.add(option.value);
+      }
+      const labels = step.optionConfig?.labels;
+      if (labels) {
+        if (labels.length < step.options.length
+          || labels.some(label => typeof label !== 'string' || !label)
+          || new Set(labels).size !== labels.length) {
+          throw new Error(`步骤 "${step.id}" 的 option labels 必须充足、非空且不重复`);
+        }
+      } else if (step.options.length > 26) {
+        throw new Error(`步骤 "${step.id}" 超过 26 个选项时必须配置 labels`);
+      }
+      if (step.optionConfig?.shuffle != null && typeof step.optionConfig.shuffle !== 'boolean') {
+        throw new Error(`步骤 "${step.id}" 的 optionConfig.shuffle 必须是 boolean`);
+      }
+    }
+
     const routeFields = ['jumpRegexRouter', 'jumpFn', 'jumpFnName'].filter(field => step[field] != null);
     const validationFields = ['validateRegex', 'validateFn', 'validateFnName'].filter(field => step[field] != null);
     if (routeFields.length > 1) throw new Error(`步骤 "${step.id}" 只能设置一种跳转方式`);
@@ -136,6 +209,11 @@ export async function validateAnswer(
   answer: string,
   context: SurveyContext,
 ): Promise<boolean> {
+  try {
+    parseStepAnswer(step, answer);
+  } catch {
+    return false;
+  }
   if (step.validateRegex) {
     const pattern = renderTemplate(step.validateRegex.pattern, context);
     return new RegExp(pattern, step.validateRegex.flags).test(answer);
@@ -155,6 +233,7 @@ export async function validateAnswer(
 
 export function saveAnswer(step: SurveyStep, answer: string, context: SurveyContext): void {
   context.answers[step.id] = answer;
+  context.parsedAnswers[step.id] = parseStepAnswer(step, answer);
   (context.answerHistory[step.id] ??= []).push(answer);
   if (step.saveAs) context.variables[step.saveAs] = answer;
   if (step.appendAs) (context.variables[step.appendAs] ??= []).push(answer);
