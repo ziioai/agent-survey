@@ -73,6 +73,7 @@ export interface Survey {
 export interface SurveyMessage {
   role: 'user' | 'assistant';
   content: string;
+  raw?: unknown;
 }
 
 export interface SurveyAnswer {

@@ -161,6 +161,31 @@ test('loads JavaScript and TypeScript Survey modules', async () => {
   assert.equal(typeof typescript.steps.find(step => step.id === 'focus')?.validateFn, 'function');
 });
 
+test('adaptive planner accepts natural Chinese spacing in weekly hours', async () => {
+  const survey = await loadSurvey('flows/adaptive-planner');
+  const step = survey.steps.find(candidate => candidate.id === 'synthesis');
+  assert.ok(step);
+  const context: SurveyContext = {
+    answers: {},
+    answerHistory: {},
+    visits: {},
+    variables: {
+      name: '小智',
+      weeklyHours: '5',
+      focuses: ['减少干扰', '任务分解', '集中注意力'],
+    },
+  };
+  assert.equal(
+    await validateAnswer(
+      survey,
+      step,
+      '方案：小智每周5小时，通过减少干扰、任务分解和集中注意力提升专注度。',
+      context,
+    ),
+    true,
+  );
+});
+
 test('input defaults are overridden by explicit input values', () => {
   const survey: Survey = {
     initialStep: 'q1',
@@ -213,6 +238,29 @@ test('runSurvey is driven entirely by an injected in-memory Answerer', async () 
   assert.equal(result.context.variables.choice, 'A');
   assert.ok(events.includes('validationFailed'));
   assert.equal(events.at(-1), 'runEnd');
+});
+
+test('runSurvey keeps opaque Answerer responses in later message history', async () => {
+  const raw = { providerSpecific: true };
+  const survey: Survey = {
+    initialStep: 'first',
+    steps: [
+      { id: 'first', prompt: 'first', jumpFn: () => 'second' },
+      { id: 'second', prompt: 'second' },
+    ],
+  };
+  let call = 0;
+  const result = await runSurvey(survey, {
+    answerer: {
+      answer(request) {
+        call++;
+        if (call === 1) return { text: 'one', raw };
+        assert.equal(request.messages.find(message => message.role === 'assistant')?.raw, raw);
+        return 'two';
+      },
+    },
+  });
+  assert.equal(result.completed, true);
 });
 
 test('runtime limits belong to RunSurveyOptions', async () => {

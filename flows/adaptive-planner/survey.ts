@@ -66,8 +66,8 @@ const survey = {
       validateFn: (answer, context) => {
         if (!answer.startsWith('方案：') || answer.includes('\n')) return false;
         const { name, weeklyHours, focuses } = context.variables;
-        return [name, `每周 ${weeklyHours} 小时`, ...focuses]
-          .every(value => answer.includes(value));
+        const includesWeeklyHours = new RegExp(`每周\\s*${weeklyHours}\\s*小时`).test(answer);
+        return includesWeeklyHours && [name, ...focuses].every(value => answer.includes(value));
       },
       saveAs: 'plan',
       jumpFn: () => 'review',

@@ -119,7 +119,7 @@ export async function runSurvey(survey: Survey, options: RunSurveyOptions): Prom
       if (!response.text) return fail('Answerer 返回了空文本', 'answerer', step.id);
 
       const answer = response.text.trim();
-      messages.push({ role: 'assistant', content: response.text });
+      messages.push({ role: 'assistant', content: response.text, raw: response.raw });
       emit({ type: 'answer', stepId: step.id, attempt: retries, text: response.text, raw: response.raw });
 
       let valid: boolean;

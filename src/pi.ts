@@ -33,11 +33,11 @@ export function createPiAnswerer(options: PiAnswererOptions): Answerer {
         model as any,
         {
           systemPrompt: request.instructions,
-          messages: request.messages.map(message => ({
-            role: message.role,
-            content: message.content,
-            timestamp: Date.now(),
-          })) as any,
+          messages: request.messages.map(message => (
+            message.role === 'assistant' && message.raw
+              ? message.raw
+              : { role: message.role, content: message.content, timestamp: Date.now() }
+          )) as any,
         },
         { timeoutMs: options.timeoutMs ?? 120_000, maxRetries: 0 },
       );
