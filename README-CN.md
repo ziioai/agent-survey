@@ -111,7 +111,13 @@ pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.s
 pnpm start flows/poem-memory --no-history
 pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。'
 pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。' --no-thinking
+pnpm start flows/fantasy-character --var 'characterDescription=一位守护古林、使用月光剑术的精灵咒剑士'
 ```
+
+`flows/fantasy-character` 会先按题面给出的 Schema 生成角色，再检查
+`flows/fantasy-character/catalog.jsonl`。只有角色引用的种族或职业尚未缓存时，
+才会继续生成对应实体。完整且互相引用一致的数据保存在运行结果的
+`context.variables.bundle`；新种族和职业会在全部校验通过后写入缓存。
 
 CLI 会把思考和回答分别流式输出到终端。思考默认开启；使用 `--no-thinking`
 关闭，或使用 `--thinking` 显式开启。开关只配置 pi-ai Answerer，不是 Survey 字段。

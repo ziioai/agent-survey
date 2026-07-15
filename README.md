@@ -115,7 +115,14 @@ pnpm start flows/configurable-survey --config flows/configurable-survey/inputs.s
 pnpm start flows/poem-memory --no-history
 pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。'
 pnpm start flows/proposition-judgment --var 'proposition=所有质数都是奇数。' --no-thinking
+pnpm start flows/fantasy-character --var 'characterDescription=an elven spellblade who guards an ancient forest'
 ```
+
+`flows/fantasy-character` first creates a character using the schema included in
+the prompt, then checks `flows/fantasy-character/catalog.jsonl`. It asks for race
+or class data only when the referenced entity is missing. The consistent result
+is stored in `context.variables.bundle`, and new catalog entities are appended
+only after every required answer passes validation.
 
 The CLI streams thinking and answer text to the terminal. Thinking is enabled
 by default; use `--no-thinking` to disable it and `--thinking` to enable it
