@@ -1,6 +1,6 @@
 {
   "name": "agent-survey",
-  "version": "0.0.2",
+  "version": "0.0.3",
   "description": "TypeScript-first survey engine with JSON, JavaScript, and TypeScript definitions",
   "type": "module",
   "main": "./dist/index.js",
@@ -21,7 +21,7 @@
     }
   },
   "bin": {
-    "agent-survey": "./dist/cli.js"
+    "agent-survey": "dist/cli.js"
   },
   "files": [
     "dist",
@@ -51,8 +51,16 @@
     "workflow",
     "pi-ai"
   ],
-  "author": "",
-  "license": "ISC",
+  "author": "ZIIO AI Team",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ziioai/agent-survey.git"
+  },
+  "homepage": "https://github.com/ziioai/agent-survey#readme",
+  "bugs": {
+    "url": "https://github.com/ziioai/agent-survey/issues"
+  },
+  "license": "MIT",
   "dependencies": {
     "@earendil-works/pi-ai": "^0.80.6",
     "json5": "^2.2.3"
