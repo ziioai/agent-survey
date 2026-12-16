@@ -1,5 +1,7 @@
 # agent-survey
 
+![agent-survey · 根据上一题的回答，决定下一题问什么](./.github/assets/readme-zh-CN.jpg)
+
 - [English](README.md)
 - 一个 TypeScript 优先的问卷引擎。
 - 问卷可以使用 TypeScript、JavaScript 或 JSON 定义。

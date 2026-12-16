@@ -1,5 +1,7 @@
 # agent-survey
 
+![agent-survey — Route each answer to a follow-up question](./.github/assets/readme-en.jpg)
+
 - [中文文档](README-CN.md)
 - A TypeScript-first survey engine.
 - Survey definitions can be TypeScript, JavaScript, or JSON.
